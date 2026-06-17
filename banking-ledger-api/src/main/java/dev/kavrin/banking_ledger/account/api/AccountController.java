@@ -28,6 +28,15 @@ import java.net.URI;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+/**
+ * REST endpoints for account creation and account queries.
+ *
+ * <p>This controller demonstrates two authorization strategies:
+ * <ul>
+ *   <li><b>Role-based authorization</b> using {@code hasRole()} or {@code hasAnyRole()} for operational actions.</li>
+ *   <li><b>Resource-based authorization</b> using the {@code accountOwnership} authorizer to ensure customers can only access their own resources.</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/api/v1/accounts")
 @RequiredArgsConstructor
@@ -38,6 +47,17 @@ public class AccountController {
     private final GetAccountBalanceUseCase getAccountBalanceUseCase;
     private final GetAccountTransactionsUseCase getAccountTransactionsUseCase;
 
+    /**
+     * Creates a new account for a customer.
+     *
+     * <p>This endpoint uses role-based authorization because creating accounts is an operational action.
+     * Only users with roles TELLER or OPS_ADMIN are allowed to create accounts.
+     *
+     * @param request the account creation request containing customer ID, account number, type, and currency code
+     * @param principal the authenticated principal performing the operation
+     * @param correlationId optional correlation ID for tracing
+     * @return a response entity containing the created account details and location URI
+     */
     @PostMapping
     @PreAuthorize("hasAnyRole('TELLER', 'OPS_ADMIN')")
     public ResponseEntity<AccountResponse> createAccount(
@@ -61,24 +81,66 @@ public class AccountController {
                 .body(response);
     }
 
+    /**
+     * Retrieves account details by account ID.
+     *
+     * <p>This endpoint uses resource-based authorization to ensure that customers can only access their own accounts,
+     * while back-office roles or auditors may have broader access.
+     * The {@code accountOwnership} bean is referenced in the {@code @PreAuthorize} expression and evaluated before method execution.
+     *
+     * @param accountId the UUID of the account to retrieve
+     * @return the account details
+     */
     @GetMapping("/{accountId}")
     @PreAuthorize("@accountOwnership.canReadAccount(authentication.principal, #accountId)")
     public AccountResponse getById(@PathVariable UUID accountId) {
         return accountQueryUseCase.getById(new GetAccountByIdQuery(accountId));
     }
 
+    /**
+     * Retrieves account details by account number.
+     *
+     * <p>This endpoint uses resource-based authorization to ensure that customers can only access their own accounts by number,
+     * with back-office roles having broader access.
+     * The {@code accountOwnership} bean is referenced in the {@code @PreAuthorize} expression and evaluated before method execution.
+     *
+     * @param accountNumber the account number to retrieve
+     * @return the account details
+     */
     @GetMapping("/by-number/{accountNumber}")
     @PreAuthorize("@accountOwnership.canReadAccountNumber(authentication.principal, #accountNumber)")
     public AccountResponse getByNumber(@PathVariable String accountNumber) {
         return accountQueryUseCase.getByNumber(new GetAccountByNumberQuery(accountNumber));
     }
 
+    /**
+     * Retrieves the balance of an account.
+     *
+     * <p>This endpoint uses resource-based authorization to ensure that only authorized users can access the balance.
+     * The {@code accountOwnership} bean is referenced in the {@code @PreAuthorize} expression and evaluated before method execution.
+     *
+     * @param accountId the UUID of the account whose balance is requested
+     * @return the balance response containing current account balance
+     */
     @GetMapping("/{accountId}/balance")
     @PreAuthorize("@accountOwnership.canReadAccount(authentication.principal, #accountId)")
     public BalanceResponse getBalance(@PathVariable UUID accountId) {
         return getAccountBalanceUseCase.handle(new GetAccountBalanceQuery(accountId));
     }
 
+    /**
+     * Retrieves a paginated list of transactions for an account within an optional date range.
+     *
+     * <p>This endpoint uses resource-based authorization to ensure that only authorized users can access transactions.
+     * The {@code accountOwnership} bean is referenced in the {@code @PreAuthorize} expression and evaluated before method execution.
+     *
+     * @param accountId the UUID of the account whose transactions are requested
+     * @param from optional start datetime filter (inclusive)
+     * @param to optional end datetime filter (inclusive)
+     * @param page the page number to retrieve (zero-based)
+     * @param size the number of transactions per page
+     * @return a page of account transaction summary responses
+     */
     @GetMapping("/{accountId}/transactions")
     @PreAuthorize("@accountOwnership.canReadAccount(authentication.principal, #accountId)")
     public Page<AccountTransactionSummaryResponse> getTransactions(

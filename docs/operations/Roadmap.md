@@ -2147,6 +2147,430 @@ Goal: Turn the completed implementation into a strong resume and interview artif
 - [x] Repository is easy to run, inspect, and discuss in an interview.
 - [x] Optional frontend demo, if built, is documented separately from backend roadmap.
 
+## Phase 15: Balance Recompute And Variance Detection
+
+Goal: Add an independent balance verification path so cached account balances can be audited against immutable postings.
+
+### Steps
+
+- [ ] Add a `balance` or `ledger/application/balance` package for recomputation use cases.
+- [ ] Create a read model DTO for recomputed balances:
+    - [ ] Account id.
+    - [ ] Account number.
+    - [ ] Currency code.
+    - [ ] Cached available balance minor.
+    - [ ] Cached ledger balance minor.
+    - [ ] Recomputed debit total minor.
+    - [ ] Recomputed credit total minor.
+    - [ ] Recomputed balance minor.
+    - [ ] Variance amount minor.
+    - [ ] Verification timestamp.
+- [ ] Add repository query for posting totals grouped by account:
+    - [ ] Sum debits.
+    - [ ] Sum credits.
+    - [ ] Filter only posted ledger transactions.
+    - [ ] Preserve currency code grouping.
+- [ ] Define the recomputation formula for customer asset accounts.
+- [ ] Define the recomputation formula for internal liability, income, clearing, and suspense accounts.
+- [ ] Implement `RecomputeAccountBalanceUseCase` for a single account.
+- [ ] Implement `SearchBalanceVarianceUseCase` for accounts with non-zero variance.
+- [ ] Add an operations API endpoint:
+    - [ ] `GET /api/v1/ops/balances/{accountId}/recomputed`.
+    - [ ] Protect it with `AUDITOR` and `OPS_ADMIN`.
+- [ ] Add an operations API endpoint:
+    - [ ] `GET /api/v1/ops/balances/variances`.
+    - [ ] Support page and size parameters.
+    - [ ] Support optional `currencyCode` filter.
+    - [ ] Support optional `minimumVarianceMinor` filter.
+    - [ ] Protect it with `AUDITOR` and `OPS_ADMIN`.
+- [ ] Add an audit event for manual balance recomputation requests.
+- [ ] Add a scheduled balance variance scan:
+    - [ ] Make it disabled by default.
+    - [ ] Configure interval through application properties.
+    - [ ] Log variance summary with correlation id or job id.
+    - [ ] Expose count and max variance metrics.
+- [ ] Document the balance verification strategy in `docs/backend/CoreBusinessLogic.md`.
+- [ ] Update `docs/operations/KnownLimitations.md` after recomputation exists.
+
+### Test Scenarios
+
+- [ ] Single account recomputation matches cached balance after a transfer.
+- [ ] Single account recomputation matches cached balance after a reversal.
+- [ ] Single account recomputation matches cached balance after an adjustment.
+- [ ] Variance search returns no rows when cached balances match postings.
+- [ ] Variance search returns an account when cached balance is intentionally changed in a test fixture.
+- [ ] Currency grouping prevents cross-currency totals from being merged.
+- [ ] Customer account debit and credit signs are recomputed correctly.
+- [ ] Internal account debit and credit signs are recomputed correctly.
+- [ ] Unauthorized users cannot access balance verification endpoints.
+- [ ] Scheduled scan remains disabled unless configuration enables it.
+
+### Acceptance Criteria
+
+- [ ] Auditors can independently recompute an account balance from postings.
+- [ ] Operators can list accounts whose cached balances differ from posting-derived balances.
+- [ ] Balance variance metrics are exposed.
+- [ ] Tests prove recomputation works for transfers, reversals, and adjustments.
+- [ ] Documentation explains cached balance verification and remaining tradeoffs.
+
+## Phase 16: Operational Report Export APIs
+
+Goal: Expose selected Oracle-oriented reports through protected APIs without weakening the source-controlled SQL review model.
+
+### Steps
+
+- [ ] Create a `reporting/api` package for report controllers.
+- [ ] Create a `reporting/application` package for report use cases.
+- [ ] Create report response DTOs for:
+    - [ ] Daily trial balance.
+    - [ ] Account statement summary.
+    - [ ] Reconciliation mismatch report.
+    - [ ] Suspense account aging report.
+    - [ ] Ledger activity report.
+    - [ ] Top failed transfer reasons.
+- [ ] Add a report catalog endpoint:
+    - [ ] `GET /api/v1/ops/reports`.
+    - [ ] Return report id, display name, description, parameters, and supported formats.
+    - [ ] Protect it with `AUDITOR` and `OPS_ADMIN`.
+- [ ] Add JSON report endpoints:
+    - [ ] `GET /api/v1/ops/reports/daily-trial-balance`.
+    - [ ] `GET /api/v1/ops/reports/account-statement-summary`.
+    - [ ] `GET /api/v1/ops/reports/reconciliation-mismatches`.
+    - [ ] `GET /api/v1/ops/reports/suspense-aging`.
+    - [ ] `GET /api/v1/ops/reports/ledger-activity`.
+    - [ ] `GET /api/v1/ops/reports/top-failed-transfer-reasons`.
+- [ ] Add request parameter validation:
+    - [ ] Required business date where applicable.
+    - [ ] Optional account id where applicable.
+    - [ ] Optional date range where applicable.
+    - [ ] Maximum date range guardrail.
+    - [ ] Page and size guardrails for large reports.
+- [ ] Execute reports with `NamedParameterJdbcTemplate` or a similarly structured API.
+- [ ] Keep SQL files as the reviewed source of report logic.
+- [ ] Add a small SQL loader utility that reads report SQL from classpath resources.
+- [ ] Add CSV export support for one report first.
+- [ ] Add consistent `Content-Disposition` filenames for CSV downloads.
+- [ ] Add audit events for report export requests.
+- [ ] Document report endpoints in `docs/backend/API.md`.
+- [ ] Update `reports/README.md` with API usage examples.
+
+### Test Scenarios
+
+- [ ] Report catalog returns all supported reports.
+- [ ] Trial balance report returns expected totals for seeded or fixture data.
+- [ ] Account statement summary filters by account.
+- [ ] Reconciliation mismatch report returns mismatch rows.
+- [ ] Suspense aging report excludes non-suspense accounts.
+- [ ] Ledger activity report applies date range filters.
+- [ ] Top failed transfer reasons returns grouped counts.
+- [ ] Invalid date ranges return structured validation errors.
+- [ ] Oversized date ranges are rejected.
+- [ ] Unauthorized users cannot access report endpoints.
+- [ ] CSV export returns correct content type and filename.
+
+### Acceptance Criteria
+
+- [ ] Auditors can run selected reports from the API.
+- [ ] Report SQL remains source-controlled and reviewable.
+- [ ] JSON and at least one CSV export path are covered by tests.
+- [ ] Report requests are audited.
+- [ ] API documentation includes report parameters and example responses.
+
+## Phase 17: Outbox Event Contract Hardening
+
+Goal: Make published event payloads stable, versioned, and reviewable before introducing external consumers.
+
+### Steps
+
+- [ ] Create `docs/events/` for event contract documentation.
+- [ ] Document common outbox envelope fields:
+    - [ ] Event id.
+    - [ ] Event type.
+    - [ ] Schema version.
+    - [ ] Aggregate type.
+    - [ ] Aggregate id.
+    - [ ] Occurred at.
+    - [ ] Correlation id.
+    - [ ] Payload.
+- [ ] Add JSON Schema files for each published event:
+    - [ ] `LedgerTransactionPosted`.
+    - [ ] `LedgerTransactionReversed`.
+    - [ ] `AccountBalanceChanged`.
+    - [ ] `AdjustmentPosted`.
+    - [ ] `ReconciliationMismatchFound`.
+- [ ] Add a schema version constant per event type.
+- [ ] Add tests that serialize each event payload and validate it against its JSON Schema.
+- [ ] Add tests that reject missing required envelope fields.
+- [ ] Add tests that reject unknown schema versions for requeue or replay where applicable.
+- [ ] Add contract examples under `docs/events/examples/`.
+- [ ] Add topic naming documentation for local Kafka topics.
+- [ ] Add payload compatibility rules:
+    - [ ] Additive fields are allowed.
+    - [ ] Required field removal needs a new schema version.
+    - [ ] Type changes need a new schema version.
+    - [ ] Semantic changes need ADR documentation.
+- [ ] Add an ADR for event versioning and compatibility.
+- [ ] Update outbox publisher tests to assert event key selection.
+- [ ] Update outbox publisher tests to assert destination topic selection.
+
+### Test Scenarios
+
+- [ ] Every current outbox event type has a schema file.
+- [ ] Every current outbox event type has a serialized example.
+- [ ] Event examples validate against schemas.
+- [ ] Runtime serialization output validates against schemas.
+- [ ] Unknown event schema versions are handled predictably.
+- [ ] Event key selection is deterministic.
+- [ ] Topic selection matches documented destination rules.
+- [ ] Requeue preserves event type and schema version.
+
+### Acceptance Criteria
+
+- [ ] Event consumers can review stable event contracts without reading Java code.
+- [ ] Tests fail if a payload breaks its documented schema.
+- [ ] Schema versioning rules are documented.
+- [ ] Outbox publishing behavior remains deterministic.
+
+## Phase 18: Approval Workflow For High-Risk Operations
+
+Goal: Add a two-step operational control for actions that should not execute immediately after a single privileged request.
+
+### Steps
+
+- [ ] Create a `approval` package with API, application, domain, and persistence layers.
+- [ ] Add a Flyway migration for approval requests:
+    - [ ] Approval request id.
+    - [ ] Operation type.
+    - [ ] Target entity type.
+    - [ ] Target entity id.
+    - [ ] Requested by actor id.
+    - [ ] Requested by role.
+    - [ ] Reason.
+    - [ ] Status.
+    - [ ] Approved by actor id.
+    - [ ] Rejected by actor id.
+    - [ ] Decision reason.
+    - [ ] Created at.
+    - [ ] Decided at.
+    - [ ] Version.
+- [ ] Add approval statuses:
+    - [ ] `PENDING`.
+    - [ ] `APPROVED`.
+    - [ ] `REJECTED`.
+    - [ ] `CANCELLED`.
+    - [ ] `EXECUTED`.
+    - [ ] `EXPIRED`.
+- [ ] Add approval operation types:
+    - [ ] `OUTBOX_REQUEUE`.
+    - [ ] `HIGH_VALUE_ADJUSTMENT`.
+    - [ ] `HIGH_VALUE_REVERSAL`.
+- [ ] Implement create approval request use case.
+- [ ] Implement approve approval request use case.
+- [ ] Implement reject approval request use case.
+- [ ] Implement cancel own pending approval request use case.
+- [ ] Add rule that requester cannot approve their own request.
+- [ ] Add rule that only privileged roles can approve sensitive operations.
+- [ ] Add expiration policy for stale pending requests.
+- [ ] Integrate approval with outbox requeue:
+    - [ ] Create approval request instead of immediate requeue when configured.
+    - [ ] Execute requeue only after approval.
+    - [ ] Keep existing immediate requeue path disabled by default or limited to service role.
+- [ ] Add audit events for approval requested, approved, rejected, cancelled, expired, and executed.
+- [ ] Add operations API endpoints:
+    - [ ] `POST /api/v1/ops/approvals`.
+    - [ ] `GET /api/v1/ops/approvals`.
+    - [ ] `GET /api/v1/ops/approvals/{approvalId}`.
+    - [ ] `POST /api/v1/ops/approvals/{approvalId}/approve`.
+    - [ ] `POST /api/v1/ops/approvals/{approvalId}/reject`.
+    - [ ] `POST /api/v1/ops/approvals/{approvalId}/cancel`.
+    - [ ] `POST /api/v1/ops/approvals/{approvalId}/execute`.
+- [ ] Document the approval workflow in `docs/backend/CoreBusinessLogic.md`.
+
+### Test Scenarios
+
+- [ ] Ops admin can create an outbox requeue approval request.
+- [ ] Auditor can view approval requests if allowed by policy.
+- [ ] Requester cannot approve their own request.
+- [ ] Different ops admin can approve a pending request.
+- [ ] Rejected request cannot be executed.
+- [ ] Cancelled request cannot be approved.
+- [ ] Expired request cannot be approved.
+- [ ] Approved outbox requeue request executes exactly once.
+- [ ] Duplicate execute attempts are rejected or return the prior result.
+- [ ] Approval decisions write audit events.
+- [ ] Unauthorized users cannot create or decide approvals.
+
+### Acceptance Criteria
+
+- [ ] High-risk outbox requeue can require approval before execution.
+- [ ] Approval requests are auditable and queryable.
+- [ ] Self-approval is prevented.
+- [ ] Tests cover approval state transitions and authorization.
+
+## Phase 19: Performance And Concurrency Benchmarks
+
+Goal: Add repeatable performance checks for transfer concurrency, lock behavior, and correctness under load.
+
+### Steps
+
+- [ ] Create a `src/test/java/.../performance` test package.
+- [ ] Add a disabled-by-default performance test profile or JUnit tag.
+- [ ] Add a command documented for running performance tests locally.
+- [ ] Build a fixture that creates:
+    - [ ] One funded source account.
+    - [ ] Multiple destination accounts.
+    - [ ] Service or customer principal context.
+    - [ ] Unique idempotency keys per request.
+- [ ] Add concurrent successful transfer benchmark.
+- [ ] Add concurrent overdraft rejection benchmark.
+- [ ] Add mixed duplicate idempotency replay benchmark.
+- [ ] Measure and log:
+    - [ ] Total request count.
+    - [ ] Success count.
+    - [ ] Rejection count.
+    - [ ] Duplicate replay count.
+    - [ ] Average latency.
+    - [ ] p95 latency.
+    - [ ] p99 latency.
+    - [ ] Final balance.
+    - [ ] Ledger posting count.
+- [ ] Add an assertion that final balances match expected totals.
+- [ ] Add an assertion that all posted journal entries remain balanced.
+- [ ] Add an assertion that duplicate idempotency keys do not create duplicate postings.
+- [ ] Document expected local machine variability.
+- [ ] Keep performance tests outside the default CI path.
+
+### Test Scenarios
+
+- [ ] Concurrent transfers from the same source account preserve balances.
+- [ ] Concurrent overdrafts reject without negative cached balances.
+- [ ] Concurrent idempotency replays return stable prior results.
+- [ ] Benchmark output includes latency and correctness summary.
+- [ ] Performance tests can be run with one explicit Maven command.
+- [ ] Default `./mvnw test` does not run long benchmarks.
+
+### Acceptance Criteria
+
+- [ ] The project has a repeatable transfer stress test.
+- [ ] Benchmark tests prove correctness, not only speed.
+- [ ] Results are documented enough for interview discussion.
+- [ ] Long-running tests are opt-in.
+
+## Phase 20: Gradual Quality Gate Enforcement
+
+Goal: Convert documented quality intentions into enforceable gates without creating noisy CI failures.
+
+### Steps
+
+- [ ] Capture current JaCoCo baseline from `./mvnw verify`.
+- [ ] Exclude generated/configuration classes from coverage thresholds where justified.
+- [ ] Add package-level coverage thresholds for core business packages first:
+    - [ ] `ledger`.
+    - [ ] `transfer`.
+    - [ ] `reversal`.
+    - [ ] `adjustment`.
+    - [ ] `reconciliation`.
+    - [ ] `outbox`.
+    - [ ] `security`.
+- [ ] Add a global minimum coverage threshold after package thresholds are stable.
+- [ ] Document how to inspect coverage reports locally.
+- [ ] Choose a formatter profile.
+- [ ] Add formatter plugin configuration.
+- [ ] Add a formatter check command.
+- [ ] Add formatter check to CI.
+- [ ] Choose a Checkstyle or equivalent static style profile.
+- [ ] Add style rules focused on maintainability:
+    - [ ] Avoid wildcard imports.
+    - [ ] Limit method length where practical.
+    - [ ] Require braces.
+    - [ ] Keep line length reasonable.
+    - [ ] Avoid hidden tab/space churn.
+- [ ] Add static style check to CI after local code is formatted.
+- [ ] Update `docs/operations/QualityReport.md` with enforced gates.
+
+### Test Scenarios
+
+- [ ] Coverage threshold fails when core package coverage drops below the configured floor.
+- [ ] Formatter check fails on intentionally unformatted code in a local dry run.
+- [ ] Style check fails on a known rule violation in a local dry run.
+- [ ] CI command and local command use the same checks.
+- [ ] Existing tests still pass after formatting.
+
+### Acceptance Criteria
+
+- [ ] Coverage thresholds are enforced for high-value backend packages.
+- [ ] Formatter checks are automated.
+- [ ] Static style checks are automated.
+- [ ] Quality report reflects the enforced gates.
+
+## Phase 21: Observability And Operational Metrics
+
+Goal: Improve runtime visibility into financial workflows, reconciliation, outbox publishing, and balance verification.
+
+### Steps
+
+- [ ] Add or standardize Micrometer metrics for transfer workflows:
+    - [ ] Transfer requests total.
+    - [ ] Transfer successes total.
+    - [ ] Transfer rejections total by reason.
+    - [ ] Transfer idempotency replays total.
+    - [ ] Transfer latency timer.
+- [ ] Add metrics for ledger posting:
+    - [ ] Ledger transactions posted total.
+    - [ ] Journal entries posted total.
+    - [ ] Posting failures total by reason.
+- [ ] Add metrics for reversal and adjustment workflows:
+    - [ ] Reversals requested total.
+    - [ ] Reversals completed total.
+    - [ ] Duplicate reversal rejections total.
+    - [ ] Adjustments posted total.
+- [ ] Add metrics for reconciliation:
+    - [ ] Settlement batches imported total.
+    - [ ] Reconciliation matches total.
+    - [ ] Reconciliation mismatches total by type.
+    - [ ] Reconciliation processing latency timer.
+- [ ] Add metrics for outbox publishing:
+    - [ ] Pending outbox events gauge.
+    - [ ] Published outbox events total.
+    - [ ] Failed outbox publishes total.
+    - [ ] Dead-letter outbox events gauge.
+    - [ ] Outbox lag gauge.
+- [ ] Add metrics for balance verification:
+    - [ ] Balance variance accounts gauge.
+    - [ ] Max balance variance gauge.
+    - [ ] Balance verification run latency timer.
+- [ ] Add structured log fields for financial workflows:
+    - [ ] Correlation id.
+    - [ ] Actor id.
+    - [ ] Actor role.
+    - [ ] Operation.
+    - [ ] Entity type.
+    - [ ] Entity id.
+    - [ ] Outcome.
+- [ ] Add actuator documentation for metrics endpoints.
+- [ ] Add local dashboard notes or sample metric queries in docs.
+- [ ] Ensure logs do not include secrets, bearer tokens, or sensitive full payloads.
+
+### Test Scenarios
+
+- [ ] Transfer success increments success counter.
+- [ ] Transfer rejection increments rejection counter with reason tag.
+- [ ] Idempotency replay increments replay counter.
+- [ ] Reversal completion increments reversal counter.
+- [ ] Adjustment completion increments adjustment counter.
+- [ ] Reconciliation mismatch increments mismatch counter.
+- [ ] Outbox publish success and failure update metrics.
+- [ ] Balance variance scan updates gauges.
+- [ ] Structured logs include correlation id for a financial request.
+- [ ] Structured logs omit authorization headers and secrets.
+
+### Acceptance Criteria
+
+- [ ] Actuator exposes meaningful business and operational metrics.
+- [ ] Financial workflows emit structured logs with correlation context.
+- [ ] Metrics cover transfers, ledger postings, reversals, adjustments, reconciliation, outbox, and balance verification.
+- [ ] Tests verify key metric updates.
+
 ## Suggested Build Order
 
 Follow this order unless a dependency forces a small adjustment:
@@ -2165,6 +2589,13 @@ Follow this order unless a dependency forces a small adjustment:
 12. API documentation and developer experience
 13. CI/CD and quality gates
 14. Portfolio polish
+15. Balance recompute and variance detection
+16. Operational report export APIs
+17. Outbox event contract hardening
+18. Approval workflow for high-risk operations
+19. Performance and concurrency benchmarks
+20. Gradual quality gate enforcement
+21. Observability and operational metrics
 
 ## Definition Of Done For Each Phase
 

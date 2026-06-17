@@ -22,6 +22,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 
+/**
+ * Application service responsible for creating customer accounts.
+ *
+ * <p>This use case orchestrates the complete account creation workflow while
+ * keeping business rules independent from HTTP and persistence concerns.
+ * Its responsibilities include:
+ * <ul>
+ *   <li>Validating business input.</li>
+ *   <li>Loading the target customer.</li>
+ *   <li>Preventing duplicate account numbers.</li>
+ *   <li>Creating and persisting a new account.</li>
+ *   <li>Writing an immutable audit event.</li>
+ *   <li>Returning an API response DTO.</li>
+ * </ul>
+ *
+ * <p>The entire workflow executes within a single database transaction so that
+ * either both the account and its audit event are committed, or neither is.
+ */
 @Service
 @RequiredArgsConstructor
 public class CreateAccountUseCase {
@@ -30,6 +48,28 @@ public class CreateAccountUseCase {
     private final CustomerRepository customerRepository;
     private final AuditEventWriter auditEventWriter;
 
+    /**
+     * Application entry point for creating a new customer account.
+     *
+     * <p>This method executes within a single database transaction to ensure
+     * atomicity of the account creation and audit event writing. The major
+     * workflow steps include:
+     * <ul>
+     *   <li>Normalizing and validating the account number.</li>
+     *   <li>Validating the requested account type is allowed for customers.</li>
+     *   <li>Loading the customer by ID or throwing if not found.</li>
+     *   <li>Checking for duplicate account numbers to prevent conflicts.</li>
+     *   <li>Creating and persisting the new account entity.</li>
+     *   <li>Writing an immutable audit event recording the creation.</li>
+     *   <li>Returning an API response DTO representing the created account.</li>
+     * </ul>
+     *
+     * @param command the command containing all necessary input data to create the account
+     * @return the response DTO representing the newly created account
+     * @throws BadRequestException if input validation fails
+     * @throws ResourceNotFoundException if the customer cannot be found
+     * @throws ConflictException if the account number already exists
+     */
     @Transactional
     public AccountResponse handle(CreateAccountCommand command) {
 
@@ -83,6 +123,17 @@ public class CreateAccountUseCase {
 
     }
 
+    /**
+     * Normalizes and validates the account number string.
+     *
+     * <p>Normalization trims whitespace and ensures the account number is present
+     * and does not exceed the maximum length. This prevents issues with inconsistent
+     * formatting and enforces business constraints.
+     *
+     * @param accountNumber the raw account number input
+     * @return the normalized account number
+     * @throws BadRequestException if the account number is null, blank, or too long
+     */
     private String normalizeAccountNumber(String accountNumber) {
         if (accountNumber == null || accountNumber.isBlank()) {
             throw new BadRequestException(
@@ -105,6 +156,14 @@ public class CreateAccountUseCase {
         return normalized;
     }
 
+    /**
+     * Validates that the given account type is allowed for customer accounts.
+     *
+     * <p>Customer accounts cannot be created with internal-only account types.
+     *
+     * @param accountType the account type to validate
+     * @throws BadRequestException if the account type is null or internal-only
+     */
     private void validateCustomerAccountType(AccountType accountType) {
         if (accountType == null) {
             throw new BadRequestException(
@@ -123,6 +182,15 @@ public class CreateAccountUseCase {
         }
     }
 
+    /**
+     * Parses the audit actor type from a string, defaulting to SYSTEM if null or blank.
+     *
+     * <p>This ensures a valid audit actor type is always recorded for audit events.
+     *
+     * @param actorType the raw actor type string
+     * @return the parsed AuditActorType enum value
+     * @throws BadRequestException if the actor type string is invalid
+     */
     private AuditActorType parseActorType(String actorType) {
         if (actorType == null || actorType.isBlank()) {
             return AuditActorType.SYSTEM;
@@ -139,6 +207,15 @@ public class CreateAccountUseCase {
         }
     }
 
+    /**
+     * Resolves the account category from the given account type.
+     *
+     * <p>The category is derived by the server and not controlled by the client,
+     * enforcing consistent classification rules.
+     *
+     * @param accountType the account type
+     * @return the corresponding account category
+     */
     private AccountCategory resolveCategory(AccountType accountType) {
         return switch (accountType) {
             case CURRENT, SAVINGS, WALLET -> AccountCategory.CUSTOMER;
@@ -147,6 +224,15 @@ public class CreateAccountUseCase {
 
     }
 
+    /**
+     * Maps the persistence AccountEntity to an API response DTO.
+     *
+     * <p>This prevents the persistence model from leaking through the API layer,
+     * providing a clean separation of concerns.
+     *
+     * @param account the persisted account entity
+     * @return the API response DTO representing the account
+     */
     private AccountResponse toResponse(AccountEntity account) {
         return new AccountResponse(
                 account.getId(),
