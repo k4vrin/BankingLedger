@@ -27,6 +27,8 @@ services:
         condition: service_healthy
     environment:
       CLOUDBEAVER_DB_INITIAL_DATA: /opt/cloudbeaver/conf/initial-data.conf
+      JAVA_TOOL_OPTIONS: -Duser.timezone=UTC -Doracle.jdbc.timezoneAsRegion=false
+      TZ: UTC
     ports:
       - "${CLOUDBEAVER_PORT:-8978}:8978"
     volumes:

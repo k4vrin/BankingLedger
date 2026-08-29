@@ -6,6 +6,7 @@ import dev.kavrin.banking_ledger.account.application.service.LockedAccountLoader
 import dev.kavrin.banking_ledger.account.domain.model.LockedTransferAccounts;
 import dev.kavrin.banking_ledger.idempotency.application.service.IdempotencyService;
 import dev.kavrin.banking_ledger.idempotency.application.service.TransferRequestHasher;
+import dev.kavrin.banking_ledger.idempotency.persistence.entity.IdempotencyRecordEntity;
 import dev.kavrin.banking_ledger.ledger.application.command.PostLedgerTransactionCommand;
 import dev.kavrin.banking_ledger.ledger.application.command.PostingLineCommand;
 import dev.kavrin.banking_ledger.ledger.application.service.PostLedgerTransactionUseCase;
@@ -63,6 +64,7 @@ public class CreateTransferUseCase {
         );
 
         var requestHash = transferRequestHasher.hash(command);
+        // handles an ordinary retry where the original request finished earlier.
         var existingIdempotencyRecord = idempotencyService.findTransferCreate(command.idempotencyKey());
         if (existingIdempotencyRecord.isPresent()) {
             return replayExistingIdempotencyRecord(requestHash, existingIdempotencyRecord.get());
@@ -81,6 +83,7 @@ public class CreateTransferUseCase {
         var source = lockedAccounts.sourceAccount();
         var destination = lockedAccounts.destinationAccount();
 
+        // Check the records again after account lock so simultaneous request does not accidentally happen
         existingIdempotencyRecord = idempotencyService.findTransferCreate(command.idempotencyKey());
         if (existingIdempotencyRecord.isPresent()) {
             return replayExistingIdempotencyRecord(requestHash, existingIdempotencyRecord.get());
@@ -163,7 +166,7 @@ public class CreateTransferUseCase {
 
     private CreateTransferResult replayExistingIdempotencyRecord(
             String requestHash,
-            dev.kavrin.banking_ledger.idempotency.persistence.entity.IdempotencyRecordEntity record
+            IdempotencyRecordEntity record
     ) {
         idempotencyService.rejectIfHashMismatch(record, requestHash);
         return new CreateTransferResult(
