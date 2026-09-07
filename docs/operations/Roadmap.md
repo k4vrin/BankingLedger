@@ -2,7 +2,42 @@
 
 This roadmap breaks the portfolio project into practical development phases. Each phase should leave the project in a working, reviewable state with clear acceptance criteria.
 
-Use the checkboxes as the implementation tracker.
+Use the checkboxes as the implementation tracker. Historical completed phases describe implementation tracking, not independent ownership evidence.
+
+## Current Feature Priorities (2026-09-05)
+
+**Next: Phase 22 — Funds Reservations.** Status: selected; preparation and design next; implementation not started. Phase numbers remain stable for existing links; execution priority is listed below.
+
+| Order | Feature | Roadmap phase | Dependency / first scope |
+| --- | --- | --- | --- |
+| 1 | Funds reservations | [22](#phase-22-funds-reservations) | Single currency per reservation; full capture, release, expiry |
+| 2 | Balance verification | [15](#phase-15-balance-recompute-and-variance-detection) | Verify posted balance and active reservations consistently |
+| 3 | Two-person adjustment approval | [18](#phase-18-approval-workflow-for-high-risk-operations) | Immutable request, different approver, one financial execution |
+| 4 | Scheduled transfers | [23](#phase-23-scheduled-transfers) | Durable execution identity and restart-safe worker |
+| 5 | Installment loans | [24](#phase-24-installment-loan-sandbox) | Receivable accounting design; principal-only first |
+| 6 | BNPL sandbox | [25](#phase-25-bnpl-sandbox) | Loan lifecycle plus merchant payment and refund rules |
+
+All six are future work. The existing reporting, event contracts, benchmarks, quality gates, and observability backlog remains available. New financial behavior requires Oracle-backed evidence; an unchecked plan or a unit-test pass is not runtime acceptance.
+
+For ownership, each increment should preserve the learner's initial design, the reviewed correction, a meaningful test result, and an unaided explanation. Publish feature claims only after the demonstrated behavior exists.
+
+## Planned Practice Extension: External Kafka Consumer
+
+Status: planned, implementation not started. This exercise follows ownership gate B12 and does not change the selected feature priorities above.
+
+Goal: Build a separately runnable transfer-notification consumer to demonstrate what happens after the ledger publishes an event. Keep it outside the ledger API's transaction and deployment lifecycle.
+
+### Scope And Evidence
+
+- [ ] Inspect the existing transfer event contract and identify its stable event ID, type, version, and required fields before designing the consumer.
+- [ ] Consume one existing transfer event type with a dedicated consumer group. First record a synthetic notification in a consumer-owned Oracle schema; do not send real email or SMS.
+- [ ] Save a durable processed-event record and the notification atomically in the consumer's Oracle transaction, with a unique event identity that prevents concurrent duplicates. Commit Kafka offsets only after durable processing succeeds.
+- [ ] Prove redelivery after a crash between Oracle commit and offset commit produces one notification. Rollback before Oracle commit must leave the event eligible for processing again.
+- [ ] Define bounded retry, invalid-payload handling, durable quarantine, and explicit replay. Do not acknowledge a failed event before either successful processing or durable quarantine under the chosen recovery policy.
+- [ ] Demonstrate that stopping the consumer does not block ledger transfer commits, then restart it and observe catch-up from retained Kafka events.
+- [ ] Test ordinary delivery, duplicate delivery, concurrent duplicates, database outage, crash recovery, malformed events, and replay using Kafka and Oracle. Record commands and actual output.
+- [ ] Explain Kafka offsets versus consumer database commits, retention limits, and why this does not provide exactly-once delivery. Adding a real notification provider later requires a separate strategy for its external side effect.
+- [ ] Provide a local demo and an unaided explanation, preserving initial design, assistance, corrections, and a delayed retest as ownership evidence.
 
 ## Phase 0: Project Foundation
 
@@ -2168,9 +2203,14 @@ Goal: Add an independent balance verification path so cached account balances ca
 - [ ] Add repository query for posting totals grouped by account:
     - [ ] Sum debits.
     - [ ] Sum credits.
-    - [ ] Filter only posted ledger transactions.
+    - [ ] Include all financially effective posting history, including reversed originals and their corrective postings.
     - [ ] Preserve currency code grouping.
-- [ ] Define the recomputation formula for customer asset accounts.
+- [ ] Define the customer balance sign convention using the current posting implementation.
+- [ ] Recompute ledger balance from complete posting history, including original transactions marked reversed and their corrective entries; do not drop original postings merely because their parent status changed.
+- [ ] Recompute available balance from ledger balance minus active reservations after Phase 22.
+- [ ] Use a consistent Oracle snapshot or documented locking strategy for postings, reservations, and cached balances to avoid false drift during concurrent writes.
+- [ ] Represent opening balances with postings or an explicit verified opening checkpoint; do not assume synthetic cached seed balances came from postings.
+- [ ] Report discrepancies without silently overwriting balances or creating financial adjustments.
 - [ ] Define the recomputation formula for internal liability, income, clearing, and suspense accounts.
 - [ ] Implement `RecomputeAccountBalanceUseCase` for a single account.
 - [ ] Implement `SearchBalanceVarianceUseCase` for accounts with non-zero variance.
@@ -2202,6 +2242,9 @@ Goal: Add an independent balance verification path so cached account balances ca
 - [ ] Currency grouping prevents cross-currency totals from being merged.
 - [ ] Customer account debit and credit signs are recomputed correctly.
 - [ ] Internal account debit and credit signs are recomputed correctly.
+- [ ] Internal accounts are not flagged against unused zero-valued caches until an explicit internal-account cache policy is implemented.
+- [ ] Active reservations reduce recomputed availability without reducing posted balance.
+- [ ] Concurrent posting and reservation transitions do not produce false variance reports.
 - [ ] Unauthorized users cannot access balance verification endpoints.
 - [ ] Scheduled scan remains disabled unless configuration enables it.
 
@@ -2371,6 +2414,11 @@ Goal: Add a two-step operational control for actions that should not execute imm
 - [ ] Add rule that requester cannot approve their own request.
 - [ ] Add rule that only privileged roles can approve sensitive operations.
 - [ ] Add expiration policy for stale pending requests.
+- [ ] Deliver adjustment approval as the first vertical: request, approve/reject, execute, inspect.
+- [ ] Persist immutable proposed posting lines, currency, amount, reason, and a payload hash/version; approval applies only to that exact request.
+- [ ] Enforce different requester/approver identities and authorization again at execution, including application entry points used outside HTTP.
+- [ ] Atomically commit the adjustment, approval execution state, audit, and outbox; serialize competing execution attempts and reuse a durable execution identity.
+- [ ] Disable direct adjustment execution for operations covered by the approval policy.
 - [ ] Integrate approval with outbox requeue:
     - [ ] Create approval request instead of immediate requeue when configured.
     - [ ] Execute requeue only after approval.
@@ -2398,6 +2446,10 @@ Goal: Add a two-step operational control for actions that should not execute imm
 - [ ] Approved outbox requeue request executes exactly once.
 - [ ] Duplicate execute attempts are rejected or return the prior result.
 - [ ] Approval decisions write audit events.
+- [ ] Changing approved posting lines requires a new request and approval.
+- [ ] Concurrent adjustment execution creates one financial result.
+- [ ] Posting failure rolls back approval execution; retry cannot duplicate a committed adjustment.
+- [ ] Direct adjustment APIs cannot bypass the configured approval policy.
 - [ ] Unauthorized users cannot create or decide approvals.
 
 ### Acceptance Criteria
@@ -2571,9 +2623,114 @@ Goal: Improve runtime visibility into financial workflows, reconciliation, outbo
 - [ ] Metrics cover transfers, ledger postings, reversals, adjustments, reconciliation, outbox, and balance verification.
 - [ ] Tests verify key metric updates.
 
+## Phase 22: Funds Reservations
+
+Goal: Reserve spendable customer funds, then capture, release, or expire the reservation without spending the same funds twice.
+
+Status: selected next; preparation pending. This phase extends BankingLedger itself.
+
+### Scope And Invariants
+
+- [ ] Define one account, currency, positive minor-unit amount, fixed destination, expiry instant, and authenticated owner for each reservation.
+- [ ] Support `ACTIVE -> CAPTURED`, `ACTIVE -> RELEASED`, and `ACTIVE -> EXPIRED`; terminal states cannot perform another financial transition.
+- [ ] For the initial customer model, maintain `available = ledger - sum(active reservation amounts)` and nonnegative availability.
+- [ ] Creation changes availability only. Release/expiry restore availability only. Capture creates balanced postings and consumes the hold atomically without subtracting its amount twice from availability.
+- [ ] Define expiry eligibility at an exact clock boundary, frozen/closed account behavior, and destination validation. Persisted ACTIVE holds remain deducted until an atomic terminal transition; elapsed time alone must not silently change cached availability.
+- [ ] Use full capture only initially. Partial capture, reservation amount edits, FX, external card networks, and lending are deferred.
+
+### Implementation Increments
+
+- [ ] RES00: Explain current transfer/balance behavior; produce a transition table, example timeline, invariants, and affected write-path inventory before implementation.
+- [ ] RES01: Add an Oracle Flyway migration and reservation domain model, constraints, expiry index, and links to the resulting ledger transaction. Add ownership-protected create/get/release APIs with request validation and scoped idempotency.
+- [ ] RES02: Implement full capture through the shared posting engine. Define reservation/account lock ordering across every participating write path, including transfers, reversals, and adjustments; do not assume the generic posting path takes transfer locks.
+- [ ] RES03: Implement expiry with an injected clock and a bounded restart-safe worker. API transitions must enforce expiry even when the worker is delayed. Coordinate multiple workers and concurrent API requests through Oracle state/locks.
+- [ ] RES04: Add atomic audit/outbox events for reservation transitions and availability changes; preserve event identity for duplicate delivery and queryable history.
+- [ ] RES05: Complete Oracle race/rollback tests, API documentation, an HTTP demo, an invariant-to-test map, and an unaided ownership explanation.
+
+### Test Scenarios
+
+- [ ] Start at ledger/available 1,000; reserve 300 -> 1,000/700; spending 800 fails; full capture -> 700/700 on the source and one balanced journal.
+- [ ] Release or expiry restores source availability to 1,000 with no financial posting for the hold itself.
+- [ ] Reservation versus transfer, and two reservations exceeding funds, cannot overspend.
+- [ ] Capture versus release, capture versus expiry, and two captures have one winning terminal transition.
+- [ ] Capture works when all spendable money was reserved; the debit policy does not reject or double-deduct the captured hold.
+- [ ] Same-key/same-payload retries replay; changed payload conflicts; distinct keys cannot capture the same reservation twice.
+- [ ] Failure during posting, audit, or outbox persistence rolls back balances, hold state, and financial writes together.
+- [ ] Expiry boundary, worker restart, multiple workers, frozen accounts, currency mismatch, and cross-owner access have explicit expected results.
+- [ ] Ordinary transfers, reversals, and adjustments preserve reservation-aware availability.
+
+### Acceptance Criteria
+
+- [ ] All invariants have meaningful Oracle-backed evidence and existing money movement regressions pass.
+- [ ] Demo includes a rejected overspend and a duplicate capture with unchanged posting count.
+- [ ] Document the exact tested revision, commands, outcomes, and remaining limits; do not describe synthetic internal capture as a live card integration.
+
+## Phase 23: Scheduled Transfers
+
+Goal: Execute a customer-authorized future internal payment safely across retries and worker restarts.
+
+### Steps
+
+- [ ] Begin with one-time transfers: owner, source/destination, currency, amount, due instant, durable execution identity, status, and attempt history.
+- [ ] Define timezone conversion, cancellation cutoff, account authorization/status revalidation, insufficient-funds outcome, and bounded retry policy.
+- [ ] Reserve no funds at scheduling time in the first version; validate funds at execution and explain that scheduling does not guarantee payment.
+- [ ] Use a bounded worker with durable claim/recovery semantics and the existing transfer application flow; preserve one business identity across all retry attempts.
+- [ ] Expose create/get/cancel and execution history; emit audit/outbox records. Defer recurring schedules until one-time execution is proven.
+
+### Tests And Acceptance
+
+- [ ] Competing workers and crash recovery produce at most one committed transfer per schedule.
+- [ ] Cancellation versus execution has a defined atomic winner.
+- [ ] Insufficient funds, frozen accounts, changed authorization, due-time boundaries, and transaction rollback are tested on Oracle.
+- [ ] A restart demo shows a committed payment is not paid again; durable status points to its transfer.
+
+## Phase 24: Installment Loan Sandbox
+
+Goal: Model principal debt, disbursement, and repayment as an auditable lending vertical over the ledger.
+
+### Steps
+
+- [ ] First document the accounting perspective, receivable/control accounts, normal balance directions, and customer/internal balance policy. Current internal caches are not maintained; do not equate them with outstanding debt.
+- [ ] Define single-currency principal-only loan terms, fixed installment dates, deterministic minor-unit remainder allocation, and lifecycle before adding interest.
+- [ ] Add Oracle entities/constraints for loan agreements, installments, disbursement links, repayment allocations, and corrective links.
+- [ ] Implement authenticated create/approve/disburse/query/repay workflows with one disbursement per loan and durable repayment identities.
+- [ ] Allocate partial repayments by an explicit rule; reject overpayment initially; expose outstanding principal and overdue installments without silently changing the agreement.
+- [ ] Atomically persist allocations, balanced postings, loan state, audit, and outbox; derive or reconcile debt against authoritative financial history.
+- [ ] Define linked repayment corrections and closure behavior. Keep schedules as obligations, not posted money.
+- [ ] Defer interest, fees, penalties, underwriting, write-offs, refinancing, external collections, and real-money lending to separately designed increments.
+
+### Tests And Acceptance
+
+- [ ] Installment principal sums exactly to disbursed principal, including amounts not evenly divisible by installment count.
+- [ ] Concurrent duplicate disbursement/repayment, partial repayment, overpayment, correction, final repayment, and rollback are covered on Oracle.
+- [ ] Loan principal and allocated repayments reconcile to the ledger under the documented accounting model.
+- [ ] Demo shows disbursement, a repayment retry, remaining debt, and a linked correction using synthetic accounts.
+
+## Phase 25: BNPL Sandbox
+
+Goal: Extend the loan lifecycle with a simulated merchant purchase and four customer installments.
+
+Dependency: Phase 24 debt and repayment invariants must be proven first. Scheduling may reuse Phase 23; reservation reuse is optional and requires explicit business semantics.
+
+### Steps
+
+- [ ] Define merchant/order identity, purchase agreement, customer obligation, merchant funding, and the upfront-payment policy.
+- [ ] Reuse loan servicing with a fixed four-part schedule and deterministic rounding; scheduled transfers alone do not represent debt.
+- [ ] Atomically link purchase, merchant payment, receivable, and installment agreement in the local Oracle boundary.
+- [ ] Add duplicate-order protection, retries, status/history APIs, audit, and outbox records.
+- [ ] Define cancellation before funding and full refunds after funding, including already-paid installments and one linked compensating financial flow.
+- [ ] Defer partial refunds, merchant fees, credit scoring, external settlement, disputes, and collections. Any later external integration needs an explicit recovery protocol beyond a local transaction.
+
+### Tests And Acceptance
+
+- [ ] Duplicate checkout cannot pay a merchant twice or create two debts.
+- [ ] Merchant funding failure rolls back local financial and agreement state.
+- [ ] Repayments, full refunds before/after a repayment, rounding, and concurrent retries reconcile on Oracle.
+- [ ] Demo traces one purchase from merchant funding through installments and refund, with no claim of a live BNPL service.
+
 ## Suggested Build Order
 
-Follow this order unless a dependency forces a small adjustment:
+The original foundation sequence is retained below. For new work, follow **Current Feature Priorities** above: Phase 22 first, then 15, the adjustment vertical of 18, 23, 24, and 25. Phases 16–21 can be interleaved when required by a feature.
 
 1. Foundation
 2. Schema and domain model
@@ -2596,6 +2753,10 @@ Follow this order unless a dependency forces a small adjustment:
 19. Performance and concurrency benchmarks
 20. Gradual quality gate enforcement
 21. Observability and operational metrics
+22. Funds reservations — next selected feature
+23. Scheduled transfers
+24. Installment loan sandbox
+25. BNPL sandbox
 
 ## Definition Of Done For Each Phase
 

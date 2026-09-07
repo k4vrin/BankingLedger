@@ -17,3 +17,9 @@
 | 12 | API documentation and developer experience | Complete | OpenAPI config, demo data, Makefile, HTTP collection, diagrams, docs |
 | 13 | CI/CD and quality gates | Complete | GitHub Actions, Oracle CI compose, JaCoCo, dependency review, Gitleaks, Trivy, quality report |
 | 14 | Portfolio polish | Complete | Final README, portfolio narrative, incident write-ups, demo flow, branch protection guidance |
+
+## Planned Practice Extensions
+
+| Extension | Capability | Status | Planned Artifacts |
+| --- | --- | --- | --- |
+| After B12 | External transfer-notification consumer | Planned; not implemented | Separate consumer process, consumer-owned Oracle inbox and synthetic notifications, Kafka/Oracle recovery tests, local demo; see [roadmap](Roadmap.md#planned-practice-extension-external-kafka-consumer) |
